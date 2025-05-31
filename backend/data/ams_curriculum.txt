@@ -1,0 +1,59 @@
+Year 3, Semester 1:
+
+    Statistics
+    Object-Oriented Programming
+    Mathematical Modeling
+    Introduction to Data Science
+    Discrete Mathematics
+    Optimization
+    French
+    English
+
+Year 3, Semester 2:
+
+    Numerical Analysis
+    Introduction to Machine Learning
+    Database
+    Computer Programming in Data Science
+    Introduction to Networks
+    Minor project
+    French
+    English
+
+Year 4, Semester 1:
+
+    Graph Theory
+    Artificial Intelligent
+    Statistical Models/Regression Analysis
+    Data Ethics and Privacy
+    Operating Systems
+    French
+    English
+
+Year 4, Semester 2:
+
+    Economics for Engineers
+    Introduction to Parallel and Distributed Programming
+    Probabilistic Graphical Models
+    Data Visualization
+    Large-scale Distributed System (Cloud Computing)
+    Database Design and Administration
+    Major Project (or Internship)
+    French
+    English
+
+Year 5, Semester 1:
+
+    Project Management
+    Programming for Data Science
+    Information Retrieval Web Analytics
+    Exploratory Data Analysis and Unsupervised Learning
+    Time Series Analysis and Forecasting
+    Natural Language Processing
+    French
+    English
+
+Year 5, Semester 2:
+
+    Final Year Internship
+
