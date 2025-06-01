@@ -1,15 +1,10 @@
 langchain
 langchain-groq
-streamlit
 minio
-chromadb
-PyMuPDF
 dotenv
-PyPDF2
 khmer-nltk
 langchain-huggingface
 psycopg2-binary
 SQLAlchemy
-sentence-transformers
 fastapi
 langchain-chroma

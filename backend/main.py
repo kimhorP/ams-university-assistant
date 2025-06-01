@@ -20,7 +20,7 @@ class QueryRequest(BaseModel):
 
 @app.get("/")
 def health_check():
-    return {"status": "healthy", "message": "University Chatbot API is running"}
+    return {"status": "healthy", "message": "API is running"}
 
 @app.post("/ask")
 def ask(request: QueryRequest):

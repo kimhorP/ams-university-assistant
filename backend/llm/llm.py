@@ -8,7 +8,7 @@ from services.postgre_client import DBClient
 from services.minio_client import MinioClient
 import os
 from dotenv import load_dotenv
-# Load environment variables
+
 load_dotenv()
 
 class DocumentClassification(BaseModel):
@@ -47,7 +47,7 @@ class LLMClient:
         return response.content.strip()
 
     def document_agent(self, query: str) -> str:
-        # Step 1: Classify document type with a simpler approach
+        # Step 1: Classify document type
         classification_prompt = PromptTemplate(
             template="""
             Classify the user's query into the appropriate category and sub-type.
@@ -126,7 +126,7 @@ class LLMClient:
         return final_response.content.strip()
 
     def context_agent(self, query: str) -> str:
-        # Step 1: Retrieve context from ChromaDB
+        
         context = self.chromadb.get_context(query)
         prompt_template = PromptTemplate(
             input_variables=["query", "context"],

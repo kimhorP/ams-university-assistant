@@ -1,1 +1,0 @@
-minio server /home/kimhor/khmer-rag/backend/storage/minio --console-address :9001

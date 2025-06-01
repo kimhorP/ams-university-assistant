@@ -20,6 +20,8 @@ wheels/
 .installed.cfg
 *.egg
 MANIFEST
+test/
+run.md
 
 # Virtual Environment
 venv/
