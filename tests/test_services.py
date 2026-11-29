@@ -4,6 +4,7 @@ from unittest.mock import MagicMock
 
 from minio.error import S3Error
 
+from services.chromadb_client import ChromaDBClient
 from services.silo_client import SiloClient
 from services.postgre_client import DBClient
 
@@ -87,3 +88,40 @@ class TestDBClient:
         assert c.get_documents("PGM", "Lecture") == [
             {"file_name": "a.pdf", "file_path": "PGM/a.pdf"}
         ]
+
+
+class TestChromaContext:
+    @staticmethod
+    def _doc(text, title=None):
+        doc = MagicMock()
+        doc.page_content = text
+        doc.metadata = {"title": title} if title else {}
+        return doc
+
+    def _make(self, base_docs, tagged_docs=None):
+        c = object.__new__(ChromaDBClient)
+        c.client = MagicMock()
+        c.client.similarity_search.side_effect = [base_docs, tagged_docs or []]
+        return c
+
+    def test_year_question_puts_tagged_chunks_first(self):
+        base = self._doc("unrelated chunk")
+        tagged = self._doc("Year 5, Semester 1:\n\nProject Management", "AMS curriculum")
+        c = self._make([base], [tagged])
+
+        context = c.get_context("Tell me about the AMS curriculum in year 5")
+
+        assert context.startswith("[AMS curriculum]\nYear 5, Semester 1:")
+        assert "unrelated chunk" in context
+        second = c.client.similarity_search.call_args_list[1]
+        assert second.kwargs["filter"] == {"year_5": True}
+
+    def test_no_year_leaves_single_search(self):
+        c = self._make([self._doc("ctx")])
+        c.get_context("what are the attendance rules?")
+        assert c.client.similarity_search.call_count == 1
+
+    def test_years_in_query(self):
+        assert ChromaDBClient._years_in("curriculum in Year 4") == [4]
+        assert ChromaDBClient._years_in("year 3 and year 5") == [3, 5]
+        assert ChromaDBClient._years_in("hello") == []

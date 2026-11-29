@@ -5,6 +5,7 @@ Run inside the backend container:
     docker compose exec backend python ingest.py
 """
 
+import re
 from pathlib import Path
 
 from langchain_chroma import Chroma
@@ -14,40 +15,93 @@ from langchain_huggingface import HuggingFaceEmbeddings
 DATA_DIR = Path(__file__).resolve().parent / "data"
 CHUNK_TARGET = 1000
 CHUNK_MAX = 1400
+CHUNK_MIN = 300
+
+DOC_TITLES = {
+    "ams_curriculum.txt": "AMS (Applied Mathematics and Statistics) curriculum",
+    "regulation.txt": "ITC student regulations",
+    "itc_article.txt": "ITC overview",
+}
+
+
+def _is_heading(paragraph: str) -> bool:
+    """Short lines like "Year 5, Semester 1:" or "Article 65: Promotion" label what follows."""
+    return len(paragraph) <= 80 and paragraph.endswith(":") and "\n" not in paragraph
 
 
 def chunk_file(path: Path) -> list[str]:
-    """Split a source file on blank lines, merging small paragraphs up to CHUNK_TARGET."""
+    """Split a source file on blank lines, merging small paragraphs up to CHUNK_TARGET.
+
+    Headings such as "Year 5, Semester 1:" stay with their content, and any
+    chunk produced by a later split inherits its section heading, so retrieval
+    never returns a course list without knowing which year it belongs to.
+    """
     paragraphs = [p.strip() for p in path.read_text().split("\n\n") if p.strip()]
 
-    chunks: list[str] = []
+    raw: list[str] = []
     current = ""
     for para in paragraphs:
+        if _is_heading(para) and current:
+            raw.append(current)
+            current = ""
         candidate = f"{current}\n\n{para}" if current else para
         if current and (len(candidate) > CHUNK_TARGET or len(para) > CHUNK_MAX):
-            chunks.append(current)
-            current = para
+            if _is_heading(current):
+                current = candidate  # never leave a heading on its own
+            else:
+                raw.append(current)
+                current = para
         else:
             current = candidate
     if current:
-        chunks.append(current)
+        raw.append(current)
 
-    # Any single paragraph still oversized gets split on line boundaries.
-    out: list[str] = []
-    for chunk in chunks:
+    # Any paragraph still oversized gets split on line boundaries.
+    chunks: list[str] = []
+    for chunk in raw:
         if len(chunk) <= CHUNK_MAX:
-            out.append(chunk)
+            chunks.append(chunk)
             continue
         buf = ""
         for line in chunk.split("\n"):
             if buf and len(buf) + len(line) + 1 > CHUNK_MAX:
-                out.append(buf)
+                chunks.append(buf)
                 buf = line
             else:
                 buf = f"{buf}\n{line}" if buf else line
         if buf:
-            out.append(buf)
-    return out
+            chunks.append(buf)
+
+    # Tiny chunks match almost any query in cosine search, so merge them.
+    merged: list[str] = []
+    for chunk in chunks:
+        if (
+            merged
+            and len(chunk) < CHUNK_MIN
+            and len(merged[-1]) + len(chunk) + 2 <= CHUNK_TARGET
+        ):
+            merged[-1] = f"{merged[-1]}\n\n{chunk}"
+        else:
+            merged.append(chunk)
+    chunks = merged
+
+    # Prefix each chunk with its section heading when it does not already have it.
+    labelled: list[str] = []
+    active = ""
+    for chunk in chunks:
+        first = chunk.split("\n", 1)[0].strip()
+        if _is_heading(first):
+            active = first
+        elif active and not chunk.startswith(active):
+            chunk = f"{active}\n\n{chunk}"
+        labelled.append(chunk)
+    return labelled
+
+
+def year_flags(text: str) -> dict[str, bool]:
+    """Boolean metadata so retrieval can filter by the year named in a question."""
+    years = {int(y) for y in re.findall(r"Year\s*(\d)", text)}
+    return {f"year_{n}": n in years for n in range(1, 8)}
 
 
 def main() -> None:
@@ -73,7 +127,12 @@ def main() -> None:
             documents.append(
                 Document(
                     page_content=text,
-                    metadata={"source": path.name, "chunk": i},
+                    metadata={
+                        "source": path.name,
+                        "chunk": i,
+                        "title": DOC_TITLES.get(path.name, path.stem),
+                        **year_flags(text),
+                    },
                 )
             )
 

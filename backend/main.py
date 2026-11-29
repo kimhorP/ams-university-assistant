@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 from collections.abc import Iterator
 
 from fastapi import FastAPI
@@ -23,6 +24,19 @@ app.add_middleware(
 llm_client = LLMClient()
 
 FALLBACK_RESPONSE = "Sorry, I couldn't understand your request."
+# Greetings and thanks skip the LLM and retrieval entirely, so they reply instantly.
+SMALL_TALK_REPLIES = [
+    (re.compile(r"^\s*(thanks|thank you|thx)[\s!.?]*$", re.IGNORECASE), "You're welcome! Ask me anything about ITC courses, regulations, or course files."),
+    (re.compile(r"^\s*(bye|goodbye)[\s!.?]*$", re.IGNORECASE), "Goodbye! Come back any time you have questions about ITC."),
+    (re.compile(r"^\s*(hi|hello|hey|yo|good (morning|afternoon|evening))[\s!.?]*$", re.IGNORECASE), "Hello! Ask me about ITC courses, regulations, or course files."),
+]
+
+
+def _small_talk_reply(query: str) -> str | None:
+    for pattern, reply in SMALL_TALK_REPLIES:
+        if pattern.match(query):
+            return reply
+    return None
 STREAM_ERROR_MESSAGE = "Something went wrong while answering. Please try again."
 
 
@@ -42,10 +56,18 @@ def _answer_events(query: str, thread_id: str | None) -> Iterator[tuple[str, dic
 
     The exchange is saved to the thread once the answer is complete.
     """
-    intent = llm_client.detect_intent_agent(query).strip()
-    yield "meta", {"intent": intent}
+    reply = _small_talk_reply(query)
+    if reply:
+        yield "meta", {"intent": "General Information"}
+        yield "token", {"text": reply}
+        if thread_id:
+            llm_client.postgres.append_turn(thread_id, query, reply)
+        return
 
     history = llm_client.postgres.get_history(thread_id) if thread_id else []
+    intent = llm_client.detect_intent_agent(query, history).strip()
+    yield "meta", {"intent": intent}
+
     parts: list[str] = []
 
     if "Document Request" in intent:
@@ -56,6 +78,11 @@ def _answer_events(query: str, thread_id: str | None) -> Iterator[tuple[str, dic
         for token in llm_client.stream_answer(query, history):
             parts.append(token)
             yield "token", {"text": token}
+        if not parts:
+            # A stalled model stream can end with no tokens; retry without streaming.
+            text = llm_client.context_agent(query, history)
+            parts.append(text)
+            yield "token", {"text": text}
     else:
         parts.append(FALLBACK_RESPONSE)
         yield "token", {"text": FALLBACK_RESPONSE}

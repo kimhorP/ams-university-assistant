@@ -317,9 +317,6 @@ a {
   flex: 1;
   min-height: 0;
   width: 100%;
-  max-width: var(--column);
-  margin: 0 auto;
-  padding: 0 16px;
   display: flex;
   flex-direction: column;
 }
@@ -331,7 +328,8 @@ a {
   display: flex;
   flex-direction: column;
   gap: 24px;
-  padding: 16px 0 24px;
+  /* Content stays in a centered column while the scrollbar sits at the screen edge. */
+  padding: 16px max(16px, calc((100% - var(--column)) / 2)) 24px;
 }
 
 .message {
@@ -535,6 +533,8 @@ a {
 
 .composer {
   flex: none;
+  width: min(var(--column), calc(100% - 32px));
+  margin: 0 auto;
   display: flex;
   align-items: flex-end;
   gap: 8px;
@@ -588,6 +588,7 @@ a {
 .composer-note {
   flex: none;
   margin: 8px 0 14px;
+  padding: 0 16px;
   font-size: 12px;
   text-align: center;
   color: var(--muted);

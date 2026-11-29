@@ -80,7 +80,7 @@ def test_ask_unknown_intent_returns_fallback(client):
     c, llm = client
     llm.detect_intent_agent.return_value = "Something Else"
 
-    resp = c.post("/ask", json={"query": "hello"})
+    resp = c.post("/ask", json={"query": "what is the weather"})
 
     assert resp.status_code == 200
     body = resp.json()
@@ -116,7 +116,7 @@ def test_ask_empty_query_still_reaches_llm(client):
     resp = c.post("/ask", json={"query": ""})
 
     assert resp.status_code == 200
-    llm.detect_intent_agent.assert_called_once_with("")
+    assert llm.detect_intent_agent.call_args[0][0] == ""
 
 
 def test_ask_with_thread_loads_history_and_saves_turn(client):
@@ -153,7 +153,7 @@ def test_stream_emits_meta_tokens_and_done(client):
     llm.detect_intent_agent.return_value = "General Information"
     llm.stream_answer.return_value = iter(["Hel", "lo"])
 
-    resp = c.post("/ask/stream", json={"query": "hi", "thread_id": "t-2"})
+    resp = c.post("/ask/stream", json={"query": "what is ITC?", "thread_id": "t-2"})
 
     assert resp.status_code == 200
     assert resp.headers["content-type"].startswith("text/event-stream")
@@ -165,7 +165,7 @@ def test_stream_emits_meta_tokens_and_done(client):
         ("token", {"text": "lo"}),
         ("done", {}),
     ]
-    llm.postgres.append_turn.assert_called_once_with("t-2", "hi", "Hello")
+    llm.postgres.append_turn.assert_called_once_with("t-2", "what is ITC?", "Hello")
 
 
 def test_stream_document_request_sends_single_token(client):
@@ -190,7 +190,7 @@ def test_stream_error_hides_internal_details(client):
 
     llm.stream_answer.side_effect = boom
 
-    resp = c.post("/ask/stream", json={"query": "hi"})
+    resp = c.post("/ask/stream", json={"query": "what is ITC?"})
 
     events = _parse_sse(resp.text)
     assert events[-1][0] == "error"
@@ -202,3 +202,40 @@ def test_cors_allows_origin(client):
     c, _ = client
     resp = c.get("/", headers={"Origin": "http://localhost:8080"})
     assert resp.headers.get("access-control-allow-origin") is not None
+
+
+def test_greeting_skips_llm_and_retrieval(client):
+    c, llm = client
+    resp = c.post("/ask", json={"query": "Hi!"})
+    assert resp.status_code == 200
+    assert resp.json()["intent"] == "General Information"
+    assert resp.json()["response"].startswith("Hello!")
+    llm.detect_intent_agent.assert_not_called()
+    llm.stream_answer.assert_not_called()
+
+
+def test_greeting_is_saved_to_thread(client):
+    c, llm = client
+    c.post("/ask/stream", json={"query": "thanks", "thread_id": "t-9"})
+    llm.postgres.append_turn.assert_called_once()
+    assert llm.postgres.append_turn.call_args[0][0] == "t-9"
+
+
+def test_real_question_is_not_treated_as_greeting(client):
+    c, llm = client
+    llm.detect_intent_agent.return_value = "General Information"
+    llm.stream_answer.return_value = iter(["ok"])
+    c.post("/ask", json={"query": "hi, what are the attendance rules?"})
+    llm.detect_intent_agent.assert_called_once()
+
+
+def test_empty_stream_falls_back_to_non_streaming_answer(client):
+    c, llm = client
+    llm.detect_intent_agent.return_value = "General Information"
+    llm.stream_answer.return_value = iter([])
+    llm.context_agent.return_value = "Recovered answer."
+
+    resp = c.post("/ask", json={"query": "what are the attendance rules?"})
+
+    assert resp.json()["response"] == "Recovered answer."
+    assert llm.context_agent.call_args[0][0] == "what are the attendance rules?"

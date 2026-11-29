@@ -17,6 +17,7 @@ from services.chromadb_client import ChromaDBClient
 from services.postgre_client import DBClient
 from services.silo_client import SiloClient
 import os
+import re
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -33,11 +34,33 @@ Follow-up question: {query}
 
 Standalone question:"""
 
-ANSWER_SYSTEM_TEMPLATE = """Use the following context to answer the user's question.
-If the answer is not contained in the context, say "I don't know."
+ANSWER_SYSTEM_TEMPLATE = """Answer the user's question using only the context below.
+
+Each passage starts with its document title in brackets. A passage titled with the AMS curriculum lists courses by "Year N, Semester M"; those lists are the AMS curriculum for that year.
+
+If the context covers the question, answer it directly and completely. Only say "I don't know." when nothing in the context is relevant to the question.
 
 Context:
 {context}"""
+
+
+# Words that mean the user wants a file. Checked before the LLM classifier.
+DOCUMENT_KEYWORDS = re.compile(
+    r"\b(exercises?|td\d*|tp\d*|pdfs?|files?|downloads?|documents?|lecture notes?)\b",
+    re.IGNORECASE,
+)
+
+INTENT_TEMPLATE = """Classify the user's latest message into exactly one category.
+
+- Document Request: the user wants a file (exercise sheets, TD/TP, lecture notes, syllabus file, a PDF or download).
+- General Information: the user asks a question about courses, curriculum, schedules, regulations, or the institute, and wants an answer in text.
+
+Recent conversation (for follow-ups such as "what about year 5?"):
+{recent}
+
+Latest message: "{query}"
+
+Answer with only the category name."""
 
 
 class DocumentClassification(BaseModel):
@@ -65,6 +88,8 @@ def build_chat_model():
         return ChatGoogleGenerativeAI(
             model=os.getenv("GEMINI_MODEL", "gemini-2.5-flash"),
             google_api_key=gemini_key,
+            timeout=60,
+            max_retries=1,
         )
     return ChatOpenRouter(
         api_key=os.getenv("OPENROUTER_API_KEY"),
@@ -79,21 +104,15 @@ class LLMClient:
         self.postgres = DBClient()
         self.silo = SiloClient()
 
-    def detect_intent_agent(self, query: str) -> str:
-        prompt_template = PromptTemplate(
-            input_variables=["query"],
-            template="""
-            Determine the user's intent based on the following query:
-            User query: "{query}"
+    def detect_intent_agent(self, query: str, history: list[tuple[str, str]] | None = None) -> str:
+        if DOCUMENT_KEYWORDS.search(query):
+            return "Document Request"
 
-            Classify the query into one of the following categories:
-            - General Information
-            - Document Request
-
-            Answer with only the category name.
-            """
-        )
-        prompt = prompt_template.format(query=query)
+        recent = "\n".join(
+            f"{'User' if role == 'user' else 'Assistant'}: {content[:300]}"
+            for role, content in (history or [])[-4:]
+        ) or "(none)"
+        prompt = INTENT_TEMPLATE.format(recent=recent, query=query)
         response = self.llm.invoke(prompt)
         return _content_text(response).strip()
 

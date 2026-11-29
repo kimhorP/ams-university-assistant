@@ -125,8 +125,9 @@ async function sendQuery(preset) {
   el.input.value = "";
   resizeInput();
   const bot = createBotPlaceholder();
-  state.pending = { chatId, bot };
-  el.send.disabled = true;
+  const controller = new AbortController();
+  state.pending = { chatId, bot, controller };
+  setSendMode(true);
   addMessage(chatId, { role: "user", text });
   attachPending();
 
@@ -136,6 +137,7 @@ async function sendQuery(preset) {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
       body: JSON.stringify({ query: text, thread_id: chatId }),
+      signal: controller.signal,
     });
     if (!response.ok || !response.body) {
       throw new Error(`HTTP error! status: ${response.status}`);
@@ -152,6 +154,11 @@ async function sendQuery(preset) {
     });
     finishRequest(chatId, { role: "bot", text: bot.text, intent });
   } catch (error) {
+    if (error.name === "AbortError") {
+      const note = bot.text ? "\n\nResponse stopped." : "Response stopped.";
+      finishRequest(chatId, { role: "bot", text: bot.text + note, intent });
+      return;
+    }
     console.error("Error:", error);
     const note = bot.text
       ? "\n\nThe response was interrupted. Please try again."
@@ -163,8 +170,17 @@ async function sendQuery(preset) {
 function finishRequest(chatId, message) {
   const placeholder = state.pending ? state.pending.bot.node : null;
   state.pending = null;
-  el.send.disabled = false;
+  setSendMode(false);
   addMessage(chatId, message, placeholder);
+}
+
+const SEND_ICON = el.send.innerHTML;
+const STOP_ICON = `<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/></svg>`;
+
+// While a response is pending the send button becomes a stop button.
+function setSendMode(pending) {
+  el.send.innerHTML = pending ? STOP_ICON : SEND_ICON;
+  el.send.setAttribute("aria-label", pending ? "Stop response" : "Send question");
 }
 
 /* Rendering */
@@ -540,6 +556,10 @@ function inlineMarkdown(text) {
 
 el.form.addEventListener("submit", (event) => {
   event.preventDefault();
+  if (state.pending) {
+    state.pending.controller.abort();
+    return;
+  }
   sendQuery();
 });
 
@@ -548,7 +568,7 @@ window.addEventListener("resize", resizeInput);
 el.input.addEventListener("keydown", (event) => {
   if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
     event.preventDefault();
-    el.form.requestSubmit();
+    if (!state.pending) el.form.requestSubmit();
   }
 });
 

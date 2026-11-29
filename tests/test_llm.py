@@ -30,10 +30,28 @@ class TestDetectIntentAgent:
         assert client.detect_intent_agent("what is AMS?") == "General Information"
 
     def test_prompt_contains_query(self, client):
-        client.llm.invoke.return_value = _llm_reply("Document Request")
-        client.detect_intent_agent("give me PGM exercises")
+        client.llm.invoke.return_value = _llm_reply("General Information")
+        client.detect_intent_agent("how many credits are in year 5?")
         prompt = client.llm.invoke.call_args[0][0]
-        assert "give me PGM exercises" in prompt
+        assert "how many credits are in year 5?" in prompt
+
+    def test_file_keywords_skip_llm(self, client):
+        assert client.detect_intent_agent("what about statistics exercise") == "Document Request"
+        assert client.detect_intent_agent("send me TD3 pdf") == "Document Request"
+        client.llm.invoke.assert_not_called()
+
+    def test_curriculum_question_is_not_a_file_request(self, client):
+        client.llm.invoke.return_value = _llm_reply("General Information")
+        assert client.detect_intent_agent("curriculum of AMS in year 4") == "General Information"
+        client.llm.invoke.assert_called_once()
+
+    def test_history_is_included_for_follow_ups(self, client):
+        client.llm.invoke.return_value = _llm_reply("General Information")
+        history = [("user", "curriculum of AMS in year 3"), ("assistant", "Year 3 list...")]
+        client.detect_intent_agent("what about year 4?", history)
+        prompt = client.llm.invoke.call_args[0][0]
+        assert "curriculum of AMS in year 3" in prompt
+        assert "what about year 4?" in prompt
 
 
 class TestDocumentAgent:
@@ -215,7 +233,9 @@ class TestChatModelSelection:
         monkeypatch.setenv("GEMINI_MODEL", "gemini-test-model")
         with patch.object(llm_module, "ChatGoogleGenerativeAI") as gemini:
             llm_module.build_chat_model()
-        gemini.assert_called_once_with(model="gemini-test-model", google_api_key="test-key")
+        gemini.assert_called_once_with(
+            model="gemini-test-model", google_api_key="test-key", timeout=60, max_retries=1
+        )
 
     def test_falls_back_to_openrouter_without_gemini_key(self, monkeypatch):
         from llm import llm as llm_module
