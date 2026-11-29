@@ -1,0 +1,48 @@
+[project]
+name = "ams-university-assistant"
+version = "0.1.0"
+description = "RAG chatbot for Institute of Technology of Cambodia"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "langchain",
+    "langchain-openrouter",
+    "langchain-core",
+    "langchain-huggingface",
+    "sentence-transformers",
+    "torch",
+    "langchain-chroma",
+    "minio",
+    "python-dotenv",
+    "khmer-nltk",
+    "psycopg2-binary",
+    "SQLAlchemy",
+    "fastapi",
+    "uvicorn[standard]",
+    "pydantic",
+]
+
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[dependency-groups]
+dev = [
+    "pytest",
+    "pytest-asyncio",
+]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+# sentence-transformers pulls in torch; use the CPU-only build so the image stays
+# a few hundred MB instead of downloading ~1.4 GB of CUDA wheels.
+torch = [{ index = "pytorch-cpu" }]
+
+[tool.uv]
+# The backend is run as a script (`cd backend && uvicorn main:app`), not installed
+# as a distribution, so skip setuptools' build/package-discovery step entirely.
+package = false

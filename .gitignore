@@ -56,3 +56,6 @@ logs/
 # Temporary files
 *.tmp
 *.temp
+
+# Local storage (ChromaDB + Silo data)
+storage/

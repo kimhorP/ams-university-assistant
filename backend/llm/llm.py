@@ -1,15 +1,43 @@
-from langchain_groq import ChatGroq
+from collections.abc import Iterator
+
+from langchain_openrouter import ChatOpenRouter
+from langchain_core.messages import (
+    AIMessage,
+    BaseMessage,
+    HumanMessage,
+    SystemMessage,
+    trim_messages,
+)
+from langchain_core.messages.utils import count_tokens_approximately
 from langchain_core.prompts import PromptTemplate
-from langchain.output_parsers import PydanticOutputParser
 from pydantic import BaseModel, Field
 from typing import Literal
 from services.chromadb_client import ChromaDBClient
 from services.postgre_client import DBClient
-from services.minio_client import MinioClient
+from services.silo_client import SiloClient
 import os
 from dotenv import load_dotenv
 
 load_dotenv()
+
+# Short-term memory budget: older turns beyond this are dropped from the prompt.
+HISTORY_MAX_TOKENS = 1200
+
+CONDENSE_TEMPLATE = """Given the conversation below and a follow-up question, rewrite the follow-up as a standalone question that names every subject it refers to. Return only the rewritten question.
+
+Conversation:
+{conversation}
+
+Follow-up question: {query}
+
+Standalone question:"""
+
+ANSWER_SYSTEM_TEMPLATE = """Use the following context to answer the user's question.
+If the answer is not contained in the context, say "I don't know."
+
+Context:
+{context}"""
+
 
 class DocumentClassification(BaseModel):
     category: Literal["PGM", "Statistics"] = Field(description="The category of the document")
@@ -18,15 +46,25 @@ class DocumentClassification(BaseModel):
     )
 
 
+def _chunk_text(chunk) -> str:
+    content = chunk.content
+    if isinstance(content, str):
+        return content
+    return "".join(
+        part.get("text", "") if isinstance(part, dict) else str(part)
+        for part in content
+    )
+
+
 class LLMClient:
     def __init__(self):
-        self.llm = ChatGroq(
-            api_key=os.getenv("GROQ_API_KEY"), 
-            model=os.getenv("GROQ_MODEL")
+        self.llm = ChatOpenRouter(
+            api_key=os.getenv("OPENROUTER_API_KEY"),
+            model=os.getenv("OPENROUTER_MODEL")
         )
         self.chromadb = ChromaDBClient()
         self.postgres = DBClient()
-        self.minio = MinioClient()
+        self.silo = SiloClient()
 
     def detect_intent_agent(self, query: str) -> str:
         prompt_template = PromptTemplate(
@@ -98,7 +136,7 @@ class LLMClient:
         # Step 3: Convert file paths to links
         links = []
         for doc in documents:
-            link = self.minio.get_presigned_url(doc["file_path"])
+            link = self.silo.get_presigned_url(doc["file_path"])
             if link:
                 links.append(f"{doc['file_name']}: {link}")
 
@@ -125,23 +163,52 @@ class LLMClient:
         final_response = self.llm.invoke(final_prompt)
         return final_response.content.strip()
 
-    def context_agent(self, query: str) -> str:
-        
-        context = self.chromadb.get_context(query)
-        prompt_template = PromptTemplate(
-            input_variables=["query", "context"],
-            template="""
-        Use the following context to answer the question at the end.
-        If the answer is not contained in the context, say "I don't know."
-
-        Context:
-        {context}
-
-        Question: {query}
-
-        Answer:
-        """
+    def _history_messages(self, history: list[tuple[str, str]]) -> list[BaseMessage]:
+        """Convert stored (role, content) rows into messages, trimmed to the memory budget."""
+        messages: list[BaseMessage] = [
+            HumanMessage(content=content) if role == "user" else AIMessage(content=content)
+            for role, content in history
+        ]
+        return trim_messages(
+            messages,
+            max_tokens=HISTORY_MAX_TOKENS,
+            token_counter=count_tokens_approximately,
+            strategy="last",
+            start_on="human",
+            include_system=False,
         )
-        formatted_prompt = prompt_template.format(query=query, context=context)
-        response = self.llm.invoke(formatted_prompt)
+
+    def condense_question(self, query: str, history: list[BaseMessage]) -> str:
+        """Rewrite a follow-up into a standalone question so retrieval can find its subject."""
+        if not history:
+            return query
+        conversation = "\n".join(
+            f"{'User' if message.type == 'human' else 'Assistant'}: {message.content}"
+            for message in history
+        )
+        prompt = CONDENSE_TEMPLATE.format(conversation=conversation, query=query)
+        standalone = self.llm.invoke(prompt).content.strip()
+        return standalone or query
+
+    def _answer_messages(self, query: str, history: list[tuple[str, str]]) -> list[BaseMessage]:
+        past = self._history_messages(history)
+        standalone = self.condense_question(query, past)
+        context = self.chromadb.get_context(standalone)
+        return [
+            SystemMessage(content=ANSWER_SYSTEM_TEMPLATE.format(context=context)),
+            *past,
+            HumanMessage(content=query),
+        ]
+
+    def context_agent(self, query: str, history: list[tuple[str, str]] | None = None) -> str:
+        messages = self._answer_messages(query, history or [])
+        response = self.llm.invoke(messages)
         return response.content.strip()
+
+    def stream_answer(self, query: str, history: list[tuple[str, str]] | None = None) -> Iterator[str]:
+        """Yield answer text as the model produces it."""
+        messages = self._answer_messages(query, history or [])
+        for chunk in self.llm.stream(messages):
+            text = _chunk_text(chunk)
+            if text:
+                yield text
