@@ -9,7 +9,7 @@ const SUGGESTIONS = [
   "Give me the statistics exercise files",
 ];
 
-const BRAND_MARK = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="5" stroke="currentColor" stroke-width="1.8"/><path d="M12 1v6M12 17v6M1 12h6M17 12h6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>`;
+const BOT_ICON = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3v2.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="3" r="1.2" fill="currentColor"/><rect x="4.5" y="6.5" width="15" height="12" rx="3.5" stroke="currentColor" stroke-width="1.8"/><circle cx="9" cy="12" r="1.4" fill="currentColor"/><circle cx="15" cy="12" r="1.4" fill="currentColor"/><path d="M9.5 15.5h5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M2 11.5v3M22 11.5v3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>`;
 const TRASH_ICON = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`;
 
 const state = {
@@ -262,7 +262,7 @@ function buildMessage(message) {
 
   const avatar = document.createElement("div");
   avatar.className = "avatar";
-  avatar.innerHTML = BRAND_MARK;
+  avatar.innerHTML = BOT_ICON;
 
   const content = document.createElement("div");
   content.className = "bot-content";
@@ -276,7 +276,7 @@ function buildMessage(message) {
 
   const body = document.createElement("div");
   body.className = "bot-body";
-  body.innerHTML = formatBotMessage(escapeHtml(message.text));
+  body.innerHTML = renderBotText(message.text);
   content.appendChild(body);
 
   wrap.append(avatar, content);
@@ -318,7 +318,7 @@ function createBotPlaceholder() {
   const node = document.createElement("div");
   node.className = "message bot-message";
   node.innerHTML = `
-    <div class="avatar">${BRAND_MARK}</div>
+    <div class="avatar">${BOT_ICON}</div>
     <div class="bot-content">
       <div class="bot-body">
         <div class="typing-dots" aria-hidden="true"><span></span><span></span><span></span></div>
@@ -349,7 +349,7 @@ function createBotPlaceholder() {
         started = true;
       }
       text += chunk;
-      body.textContent = text;
+      body.innerHTML = renderBotText(text);
       scrollToBottom();
     },
   };
@@ -446,30 +446,94 @@ function escapeHtml(text) {
     .replace(/"/g, "&quot;");
 }
 
-function formatBotMessage(text) {
-  // Extract "filename: url" lines into download cards first, linkifying only
-  // the plain text around them. Linkifying up front would wrap the URL in an
-  // <a> tag and break the card pattern.
-  const pattern = /([^:\n]+):\s*(https?:\/\/[^\s<]+)/g;
-  let out = "";
-  let last = 0;
-  let match;
+const FILE_LINE = /^(.+?):\s*(https?:\/\/\S+)$/;
 
-  while ((match = pattern.exec(text)) !== null) {
-    out += linkify(text.slice(last, match.index).trimEnd());
-    out += `<div class="file-download"><span class="file-name">${match[1].trim()}</span><a href="${match[2]}" target="_blank" rel="noopener" class="download-link">Download</a></div>`;
-    last = match.index + match[0].length;
-  }
+// Renders the assistant's markdown subset (paragraphs, lists, headings,
+// bold, italic, inline code, links) plus "name: url" download cards.
+// Input is HTML-escaped line by line, so the output is safe to set as innerHTML.
+function renderBotText(raw) {
+  const lines = escapeHtml(raw).split("\n");
+  const html = [];
+  let para = [];
+  let list = null;
 
-  out += linkify(text.slice(last).trim());
-  return out;
+  const flushPara = () => {
+    if (para.length) {
+      html.push(`<p>${para.join("<br>")}</p>`);
+      para = [];
+    }
+  };
+  const flushList = () => {
+    if (list) {
+      const items = list.items.map((item) => `<li>${item}</li>`).join("");
+      html.push(`<${list.tag}>${items}</${list.tag}>`);
+      list = null;
+    }
+  };
+
+  lines.forEach((rawLine) => {
+    const line = rawLine.trim();
+    if (!line) {
+      flushPara();
+      flushList();
+      return;
+    }
+
+    const card = line.replace(/^[-*]\s+/, "").match(FILE_LINE);
+    if (card) {
+      flushPara();
+      flushList();
+      html.push(fileCard(card[1].trim(), card[2]));
+      return;
+    }
+
+    const heading = line.match(/^#{1,6}\s+(.*)$/);
+    if (heading) {
+      flushPara();
+      flushList();
+      html.push(`<h4>${inlineMarkdown(heading[1])}</h4>`);
+      return;
+    }
+
+    const bullet = line.match(/^[-*]\s+(.*)$/);
+    const numbered = line.match(/^\d+[.)]\s+(.*)$/);
+    if (bullet || numbered) {
+      flushPara();
+      const tag = bullet ? "ul" : "ol";
+      if (list && list.tag !== tag) flushList();
+      list = list || { tag, items: [] };
+      list.items.push(inlineMarkdown((bullet || numbered)[1]));
+      return;
+    }
+
+    flushList();
+    para.push(inlineMarkdown(line));
+  });
+
+  flushPara();
+  flushList();
+  return html.join("");
 }
 
-function linkify(text) {
-  return text.replace(
-    /(https?:\/\/[^\s<]+)/g,
-    '<a href="$1" target="_blank" rel="noopener">$1</a>'
-  );
+function fileCard(name, url) {
+  return `<div class="file-download"><span class="file-name">${name}</span><a href="${url}" target="_blank" rel="noopener" class="download-link">Download</a></div>`;
+}
+
+// Applies inline markdown to escaped text. URLs are split out first so that
+// characters like * or _ inside a link are never treated as formatting.
+function inlineMarkdown(text) {
+  return text
+    .split(/(https?:\/\/[^\s<]+)/)
+    .map((part, i) => {
+      if (i % 2 === 1) {
+        return `<a href="${part}" target="_blank" rel="noopener">${part}</a>`;
+      }
+      return part
+        .replace(/`([^`]+)`/g, "<code>$1</code>")
+        .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+        .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, "$1<em>$2</em>");
+    })
+    .join("");
 }
 
 /* Wiring */

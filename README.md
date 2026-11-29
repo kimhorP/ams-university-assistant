@@ -24,7 +24,7 @@ The system uses several storage and processing services:
 
 - [`backend/data/`](backend/data/) — source text files used as the knowledge base (curriculum, regulations, etc.)
 - `backend/storage/` — local runtime storage for ChromaDB embeddings and Silo object files; generated automatically and **not tracked in git**
-- [`web-v2/`](web-v2/) — chat UI (`index.html`, `style.css`, `script.js`)
+- [`web/`](web/) — chat UI (`index.html`, `style.css`, `script.js`)
 - [`docker/`](docker/) — nginx config and PostgreSQL schema for the containerized stack
 
 ## 🐳 Running with Docker (recommended)
@@ -57,8 +57,10 @@ Required variables:
 
 | Variable | Purpose | Example |
 | --- | --- | --- |
-| `OPENROUTER_API_KEY` | OpenRouter API key | `sk-or-v1-…` |
-| `OPENROUTER_MODEL` | LLM model | `text-embedding-3-small` |
+| `GEMINI_API_KEY` | Gemini API key. If set, Gemini is the chat model | `AIza…` |
+| `GEMINI_MODEL` | Gemini model (used when `GEMINI_API_KEY` is set) | `gemini-2.5-flash` |
+| `OPENROUTER_API_KEY` | OpenRouter API key (used when `GEMINI_API_KEY` is empty) | `sk-or-v1-…` |
+| `OPENROUTER_MODEL` | OpenRouter model | `openai/gpt-4o-mini` |
 | `CHROMA_COLLECTION` | Chroma collection name | `documents` |
 | `CHROMA_PATH` | Where embeddings are persisted | `storage/chroma` |
 | `EMBEDDING_MODEL` | Sentence-transformers model | `sentence-transformers/all-MiniLM-L6-v2` |
@@ -101,7 +103,7 @@ uvicorn main:app --reload
 ### 5. Serve the frontend
 
 ```bash
-cd web-v2
+cd web
 # Option A: uvicorn (quick, not production)
 uvicorn index:app --reload --port 8080
 # Option B: static file server (lightweight, portable)
@@ -126,7 +128,7 @@ Then run:
 ```bash
 cd backend
 uvicorn main:app --host 0.0.0.0
-cd web-v2
+cd web
 nginx -g "daemon off;"
 ```
 
@@ -159,6 +161,6 @@ nginx -g "daemon off;"
 
 ### Frontend Features
 
-- [`web-v2/index.html`](web-v2/index.html) — user interface
-- [`web-v2/style.css`](web-v2/style.css) — visual styling
-- [`web-v2/script.js`](web-v2/script.js) — chat functionality and API integration
+- [`web/index.html`](web/index.html) — user interface
+- [`web/style.css`](web/style.css) — visual styling
+- [`web/script.js`](web/script.js) — chat functionality and API integration

@@ -379,8 +379,48 @@ a {
 }
 
 .bot-body {
-  white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.bot-body > :first-child {
+  margin-top: 0;
+}
+
+.bot-body > :last-child {
+  margin-bottom: 0;
+}
+
+.bot-body p,
+.bot-body ul,
+.bot-body ol {
+  margin: 0 0 12px;
+}
+
+.bot-body ul,
+.bot-body ol {
+  padding-left: 22px;
+}
+
+.bot-body li + li {
+  margin-top: 4px;
+}
+
+.bot-body h4 {
+  margin: 16px 0 8px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.bot-body strong {
+  font-weight: 600;
+}
+
+.bot-body code {
+  padding: 1px 5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.9em;
+  background: var(--hover);
+  border-radius: 5px;
 }
 
 .file-download {

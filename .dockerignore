@@ -7,5 +7,5 @@ __pycache__/
 *.pyc
 backend/storage/
 backend/data/
-web-v2/
+web/
 *.md

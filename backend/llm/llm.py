@@ -1,5 +1,6 @@
 from collections.abc import Iterator
 
+from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_openrouter import ChatOpenRouter
 from langchain_core.messages import (
     AIMessage,
@@ -46,8 +47,9 @@ class DocumentClassification(BaseModel):
     )
 
 
-def _chunk_text(chunk) -> str:
-    content = chunk.content
+def _content_text(message) -> str:
+    """Plain text of a model message. Gemini returns content as a list of parts."""
+    content = message.content
     if isinstance(content, str):
         return content
     return "".join(
@@ -56,12 +58,23 @@ def _chunk_text(chunk) -> str:
     )
 
 
+def build_chat_model():
+    """Gemini when GEMINI_API_KEY is set, otherwise OpenRouter."""
+    gemini_key = os.getenv("GEMINI_API_KEY")
+    if gemini_key:
+        return ChatGoogleGenerativeAI(
+            model=os.getenv("GEMINI_MODEL", "gemini-2.5-flash"),
+            google_api_key=gemini_key,
+        )
+    return ChatOpenRouter(
+        api_key=os.getenv("OPENROUTER_API_KEY"),
+        model=os.getenv("OPENROUTER_MODEL"),
+    )
+
+
 class LLMClient:
     def __init__(self):
-        self.llm = ChatOpenRouter(
-            api_key=os.getenv("OPENROUTER_API_KEY"),
-            model=os.getenv("OPENROUTER_MODEL")
-        )
+        self.llm = build_chat_model()
         self.chromadb = ChromaDBClient()
         self.postgres = DBClient()
         self.silo = SiloClient()
@@ -82,7 +95,7 @@ class LLMClient:
         )
         prompt = prompt_template.format(query=query)
         response = self.llm.invoke(prompt)
-        return response.content.strip()
+        return _content_text(response).strip()
 
     def document_agent(self, query: str) -> str:
         # Step 1: Classify document type
@@ -110,7 +123,7 @@ class LLMClient:
             import json
             import re
             
-            response_text = classification_response.content.strip()
+            response_text = _content_text(classification_response).strip()
             
             # Extract JSON using regex
             json_match = re.search(r'\{.*?\}', response_text, re.DOTALL)
@@ -161,7 +174,7 @@ class LLMClient:
         formatted_links = "\n".join(links)
         final_prompt = response_prompt.format(links=formatted_links)
         final_response = self.llm.invoke(final_prompt)
-        return final_response.content.strip()
+        return _content_text(final_response).strip()
 
     def _history_messages(self, history: list[tuple[str, str]]) -> list[BaseMessage]:
         """Convert stored (role, content) rows into messages, trimmed to the memory budget."""
@@ -187,7 +200,7 @@ class LLMClient:
             for message in history
         )
         prompt = CONDENSE_TEMPLATE.format(conversation=conversation, query=query)
-        standalone = self.llm.invoke(prompt).content.strip()
+        standalone = _content_text(self.llm.invoke(prompt)).strip()
         return standalone or query
 
     def _answer_messages(self, query: str, history: list[tuple[str, str]]) -> list[BaseMessage]:
@@ -203,12 +216,12 @@ class LLMClient:
     def context_agent(self, query: str, history: list[tuple[str, str]] | None = None) -> str:
         messages = self._answer_messages(query, history or [])
         response = self.llm.invoke(messages)
-        return response.content.strip()
+        return _content_text(response).strip()
 
     def stream_answer(self, query: str, history: list[tuple[str, str]] | None = None) -> Iterator[str]:
         """Yield answer text as the model produces it."""
         messages = self._answer_messages(query, history or [])
         for chunk in self.llm.stream(messages):
-            text = _chunk_text(chunk)
+            text = _content_text(chunk)
             if text:
                 yield text

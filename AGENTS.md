@@ -9,7 +9,7 @@ A Retrieval-Augmented Generation (RAG) chatbot for the **Institute of Technology
 ## Architecture
 
 ```
-web-v2/ (static chat UI, served by nginx)
+web/ (static chat UI, served by nginx)
    │  fetch POST /api/ask
    ▼
 nginx (docker/nginx.conf) ── proxies /api/* ──► FastAPI backend (backend/main.py)
@@ -26,7 +26,7 @@ Services (all in `docker-compose.yml`):
 
 | Service | Image | Purpose | Port |
 | --- | --- | --- | --- |
-| `frontend` | nginx:alpine | Serves `web-v2/`, proxies `/api/` → backend | 8080 |
+| `frontend` | nginx:alpine | Serves `web/`, proxies `/api/` → backend | 8080 |
 | `backend` | built from `Dockerfile` (target `app`) | FastAPI, RAG pipeline | 8000 |
 | `postgres` | postgres:16-alpine | Document metadata (`documents` table) | 5432 |
 | `silo` | pgsty/silo | Object storage for PDFs (`documents` bucket) | 9000 / 9001 (console) |
@@ -42,7 +42,7 @@ Services (all in `docker-compose.yml`):
 - `backend/services/silo_client.py` — presigned GET URLs; returns `None` on S3 error.
 - `backend/data/` — source text knowledge base (curriculum, regulations, ITC article).
 - `backend/storage/` — runtime state (Chroma index, Silo objects). **Generated, not in git.**
-- `web-v2/` — chat UI: `index.html`, `style.css`, `script.js`. Plain vanilla JS, no build step.
+- `web/` — chat UI: `index.html`, `style.css`, `script.js`. Plain vanilla JS, no build step.
 - `docker/nginx.conf` — static file serving + `/api/` reverse proxy to `backend:8000`.
 - `docker/postgres-init.sql` — creates the `documents` table.
 - `tests/` — pytest suite (API, services, LLM agents; all external calls mocked).
@@ -80,7 +80,7 @@ uv sync                            # deps into .venv
 cd backend && uvicorn main:app --reload
 
 # Local frontend dev (any static server)
-cd web-v2 && python3 -m http.server 8080
+cd web && python3 -m http.server 8080
 ```
 
 ## Conventions & gotchas

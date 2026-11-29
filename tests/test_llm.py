@@ -1,6 +1,6 @@
 """Unit tests for LLMClient agent logic with mocked LLM / DB / Silo / Chroma."""
 
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -205,3 +205,22 @@ class TestDocumentClassification:
     def test_invalid_sub_type_rejected(self):
         with pytest.raises(Exception):
             DocumentClassification(category="PGM", sub_type="Video")
+
+
+class TestChatModelSelection:
+    def test_uses_gemini_when_gemini_key_is_set(self, monkeypatch):
+        from llm import llm as llm_module
+
+        monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+        monkeypatch.setenv("GEMINI_MODEL", "gemini-test-model")
+        with patch.object(llm_module, "ChatGoogleGenerativeAI") as gemini:
+            llm_module.build_chat_model()
+        gemini.assert_called_once_with(model="gemini-test-model", google_api_key="test-key")
+
+    def test_falls_back_to_openrouter_without_gemini_key(self, monkeypatch):
+        from llm import llm as llm_module
+
+        monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+        with patch.object(llm_module, "ChatOpenRouter") as openrouter:
+            llm_module.build_chat_model()
+        openrouter.assert_called_once()

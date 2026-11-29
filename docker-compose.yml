@@ -71,7 +71,7 @@ services:
   frontend:
     image: nginx:alpine
     volumes:
-      - ./web-v2:/usr/share/nginx/html:ro
+      - ./web:/usr/share/nginx/html:ro
       - ./docker/nginx.conf:/etc/nginx/conf.d/default.conf:ro
     ports:
       - "8080:80"
